@@ -20,18 +20,12 @@ function isInstagramPageUrl(url: string): boolean {
   }
 }
 
-function extractInstagramEmbedUrl(url: string): string | null {
-  const match = url.match(/instagram\.com\/(?:reel|reels|p)\/([A-Za-z0-9_-]+)/i);
-  if (!match?.[1]) return null;
-  return `https://www.instagram.com/reel/${match[1]}/embed/`;
-}
-
 export default function Reels() {
   const [reels, setReels] = useState<Reel[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [showModal, setShowModal] = useState(false);
-  const [mode, setMode] = useState<'link' | 'upload'>('link');
+  const [mode, setMode] = useState<'upload' | 'link'>('upload');
   const [formData, setFormData] = useState({
     reel_url: '',
     thumbnail_url: '',
@@ -88,6 +82,13 @@ export default function Reels() {
           }
         } catch {
           alert('Please enter a valid URL starting with https://');
+          setSaving(false);
+          return;
+        }
+        if (isInstagramPageUrl(cleanUrl)) {
+          alert(
+            'Instagram page links (instagram.com/reel/...) force "Watch on Instagram" and redirect away from your website. Please use the "Upload MP4" tab or paste a direct .mp4 video URL so it plays inline like your other reels.'
+          );
           setSaving(false);
           return;
         }
@@ -160,7 +161,6 @@ export default function Reels() {
           </div>
         ) : (
           reels.map((reel) => {
-            const igEmbed = extractInstagramEmbedUrl(reel.instagram_url);
             return (
               <div key={reel.id} className="bg-white rounded-2xl border border-lavender-100 overflow-hidden shadow-sm group">
                 <div className="aspect-[9/16] relative bg-lavender-50 overflow-hidden">
@@ -171,23 +171,20 @@ export default function Reels() {
                       playsInline
                       className="w-full h-full object-cover"
                     ></video>
-                  ) : igEmbed ? (
-                    <iframe
-                      src={igEmbed}
-                      title={reel.description || 'Instagram Reel'}
-                      className="w-full h-[calc(100%+108px)] -mt-[54px] border-0 pointer-events-none"
-                      loading="lazy"
-                      scrolling="no"
-                    />
                   ) : (
-                    <img
-                      src={reel.thumbnail_url || '/logo.png'}
-                      alt={reel.description || 'Reel thumbnail'}
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = '/logo.png';
-                      }}
-                    />
+                    <div className="w-full h-full relative">
+                      <img
+                        src={reel.thumbnail_url || '/logo.png'}
+                        alt={reel.description || 'Reel thumbnail'}
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = '/logo.png';
+                        }}
+                      />
+                      <span className="absolute bottom-2 left-2 right-2 bg-amber-500/90 text-white text-[10px] font-bold px-2 py-1 rounded text-center">
+                        Instagram link (replace with MP4 for inline play)
+                      </span>
+                    </div>
                   )}
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
                     <a
