@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { clearCache } from '../../lib/cache';
-import { Plus, Trash2, X, Link2, ExternalLink } from 'lucide-react';
+import { Plus, Trash2, X, Link2, ExternalLink, Upload, AlertTriangle } from 'lucide-react';
 import { InstagramIcon } from '../../components/icons/InstagramIcon';
 
 interface Reel {
@@ -11,9 +11,13 @@ interface Reel {
   description: string;
 }
 
-function isDirectVideoUrl(url: string): boolean {
-  const clean = url.split('?')[0].toLowerCase();
-  return clean.includes('supabase.co') || clean.endsWith('.mp4') || clean.endsWith('.webm') || clean.endsWith('.mov');
+function isInstagramPageUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.includes('instagram.com');
+  } catch {
+    return url.toLowerCase().includes('instagram.com');
+  }
 }
 
 export default function Reels() {
@@ -21,11 +25,13 @@ export default function Reels() {
   const [loading, setLoading] = useState(true);
 
   const [showModal, setShowModal] = useState(false);
+  const [mode, setMode] = useState<'link' | 'upload'>('link');
   const [formData, setFormData] = useState({
     reel_url: '',
     thumbnail_url: '',
     description: '',
   });
+  const [videoFile, setVideoFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -41,31 +47,52 @@ export default function Reels() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanUrl = formData.reel_url.trim();
-    if (!cleanUrl) {
-      alert('Please enter a reel or video link.');
-      return;
-    }
-
-    try {
-      const parsed = new URL(cleanUrl);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        alert('Please enter a valid http(s) link.');
-        return;
-      }
-    } catch {
-      alert('Please enter a valid URL starting with https://');
-      return;
-    }
-
     setSaving(true);
 
     try {
+      let finalVideoUrl = '';
+
+      if (mode === 'upload') {
+        if (!videoFile) {
+          alert('Please select a video file.');
+          setSaving(false);
+          return;
+        }
+        const videoExt = videoFile.name.split('.').pop() || 'mp4';
+        const videoName = `reel-video-${Date.now()}.${videoExt}`;
+        const { error: videoError } = await supabase.storage.from('reels-videos').upload(videoName, videoFile);
+        if (videoError) {
+          throw new Error(`Storage Error: ${videoError.message}. Make sure the reels-videos bucket has upload RLS policies.`);
+        }
+        const { data: videoData } = supabase.storage.from('reels-videos').getPublicUrl(videoName);
+        finalVideoUrl = videoData.publicUrl;
+      } else {
+        const cleanUrl = formData.reel_url.trim();
+        if (!cleanUrl) {
+          alert('Please enter a video URL.');
+          setSaving(false);
+          return;
+        }
+        try {
+          const parsed = new URL(cleanUrl);
+          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+            alert('Please enter a valid http(s) link.');
+            setSaving(false);
+            return;
+          }
+        } catch {
+          alert('Please enter a valid URL starting with https://');
+          setSaving(false);
+          return;
+        }
+        finalVideoUrl = cleanUrl;
+      }
+
       const { data, error } = await supabase
         .from('reels')
         .insert([
           {
-            instagram_url: cleanUrl,
+            instagram_url: finalVideoUrl,
             thumbnail_url: formData.thumbnail_url.trim(),
             description: formData.description.trim(),
           },
@@ -79,6 +106,7 @@ export default function Reels() {
         clearCache('home_reels');
         setShowModal(false);
         setFormData({ reel_url: '', thumbnail_url: '', description: '' });
+        setVideoFile(null);
       }
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Failed to save reel.');
@@ -98,6 +126,8 @@ export default function Reels() {
     }
   };
 
+  const showInstagramWarning = mode === 'link' && formData.reel_url.trim().length > 0 && isInstagramPageUrl(formData.reel_url);
+
   return (
     <div className="max-w-4xl">
       <div className="flex justify-between items-center mb-8">
@@ -106,14 +136,14 @@ export default function Reels() {
             <InstagramIcon className="w-8 h-8 text-primary" /> Reels
           </h1>
           <p className="text-sm text-plum-900/60 mt-1">
-            Add reels directly using their link — displayed in clean 9:16 frames on the homepage.
+            Add direct video links (.mp4 / CDN) or upload MP4 files to play inline inside your website.
           </p>
         </div>
         <button
           onClick={() => setShowModal(true)}
           className="px-6 py-2.5 bg-primary text-white font-bold rounded-xl hover:bg-primary-hover transition-colors flex items-center gap-2"
         >
-          <Plus className="w-5 h-5" /> Add Reel Link
+          <Plus className="w-5 h-5" /> Add Reel
         </button>
       </div>
 
@@ -122,13 +152,13 @@ export default function Reels() {
           <div className="col-span-full p-8 text-center text-plum-900/60">Loading reels...</div>
         ) : reels.length === 0 ? (
           <div className="col-span-full p-8 text-center text-plum-900/60 bg-white rounded-2xl border border-lavender-100">
-            No reels found. Add one using a link to show on the homepage.
+            No reels found. Add one to show on the homepage.
           </div>
         ) : (
           reels.map((reel) => (
             <div key={reel.id} className="bg-white rounded-2xl border border-lavender-100 overflow-hidden shadow-sm group">
               <div className="aspect-[9/16] relative bg-lavender-50">
-                {isDirectVideoUrl(reel.instagram_url) ? (
+                {!isInstagramPageUrl(reel.instagram_url) ? (
                   <video
                     src={reel.instagram_url.includes('#') ? reel.instagram_url : `${reel.instagram_url}#t=0.001`}
                     preload="metadata"
@@ -180,31 +210,78 @@ export default function Reels() {
       {showModal && (
         <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl w-full max-w-lg p-6">
-            <div className="flex justify-between items-center mb-6">
-              <h2 className="text-xl font-bold text-plum-950">Add Reel by Link</h2>
+            <div className="flex justify-between items-center mb-5">
+              <h2 className="text-xl font-bold text-plum-950">Add New Reel</h2>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-lavender-50 rounded-full">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Mode Switcher */}
+            <div className="grid grid-cols-2 gap-2 p-1 bg-lavender-50 rounded-xl mb-5">
+              <button
+                type="button"
+                onClick={() => setMode('link')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
+                  mode === 'link' ? 'bg-white text-plum-950 shadow-xs' : 'text-plum-900/60 hover:text-plum-950'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" /> Paste Video Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('upload')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
+                  mode === 'upload' ? 'bg-white text-plum-950 shadow-xs' : 'text-plum-900/60 hover:text-plum-950'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5" /> Upload MP4
+              </button>
+            </div>
+
             <form onSubmit={handleAdd} className="space-y-4">
-              <div>
-                <label className="block text-sm font-bold text-plum-950 mb-2">Reel / Video URL</label>
-                <div className="relative">
-                  <Link2 className="w-4 h-4 text-plum-900/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="url"
-                    required
-                    value={formData.reel_url}
-                    onChange={(e) => setFormData({ ...formData, reel_url: e.target.value })}
-                    placeholder="https://www.instagram.com/reel/... or direct .mp4 URL"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
-                  />
+              {mode === 'link' ? (
+                <div>
+                  <label className="block text-sm font-bold text-plum-950 mb-2">Direct Video URL (.mp4 / .webm / CDN)</label>
+                  <div className="relative">
+                    <Link2 className="w-4 h-4 text-plum-900/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="url"
+                      required
+                      value={formData.reel_url}
+                      onChange={(e) => setFormData({ ...formData, reel_url: e.target.value })}
+                      placeholder="https://.../video.mp4"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+                    />
+                  </div>
+                  {showInstagramWarning ? (
+                    <div className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <span>
+                        <strong>instagram.com/reel/...</strong> links are Instagram web pages, not raw video files, so browsers cannot play them inside &lt;video&gt; without opening Instagram. Use a direct <code>.mp4</code> URL or switch to <strong>Upload MP4</strong> to play directly on your site.
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-plum-900/60 mt-1.5">
+                      Paste a direct video file URL (`.mp4`, `.webm`, Cloudinary, Supabase Storage) to play inline inside your website.
+                    </p>
+                  )}
                 </div>
-                <p className="text-xs text-plum-900/60 mt-1.5">
-                  Paste an Instagram Reel link or a direct video link (.mp4/.webm). Displayed in a clean 9:16 card frame without Instagram embed chrome.
-                </p>
-              </div>
+              ) : (
+                <div>
+                  <label className="block text-sm font-bold text-plum-950 mb-2">Video File (.mp4)</label>
+                  <input
+                    type="file"
+                    required
+                    accept="video/*"
+                    onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
+                    className="w-full px-4 py-2 text-sm text-plum-900 border border-lavender-200 rounded-xl cursor-pointer file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-bold file:bg-primary file:text-white hover:file:bg-primary-hover"
+                  />
+                  <p className="text-xs text-plum-900/60 mt-2">
+                    Uploads directly to your store so it plays inline in the 9:16 video player.
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-bold text-plum-950 mb-2">Thumbnail Image URL (Optional)</label>
@@ -212,7 +289,7 @@ export default function Reels() {
                   type="url"
                   value={formData.thumbnail_url}
                   onChange={(e) => setFormData({ ...formData, thumbnail_url: e.target.value })}
-                  placeholder="https://... (uses brand logo if left blank)"
+                  placeholder="https://... (optional)"
                   className="w-full px-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
                 />
               </div>

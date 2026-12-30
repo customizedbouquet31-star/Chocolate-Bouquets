@@ -6,7 +6,17 @@ import { supabase } from '../../lib/supabase';
 import { getCached, setCached } from '../../lib/cache';
 import type { Reel } from '../../types';
 
-function VideoPlayer({ reel, playingId, setPlayingId }: { reel: Reel, playingId: string | null, setPlayingId: (id: string | null) => void }) {
+function VideoPlayer({
+  reel,
+  playingId,
+  setPlayingId,
+  onVideoError,
+}: {
+  reel: Reel;
+  playingId: string | null;
+  setPlayingId: (id: string | null) => void;
+  onVideoError?: () => void;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -51,13 +61,14 @@ function VideoPlayer({ reel, playingId, setPlayingId }: { reel: Reel, playingId:
 
   return (
     <div className="relative w-full h-full cursor-pointer group" onClick={togglePlay}>
-      <video 
+      <video
         ref={videoRef}
         src={videoSrc}
         poster={reel.thumbnail_url || undefined}
         preload="metadata"
         className="w-full h-full object-cover"
         onEnded={handleEnded}
+        onError={onVideoError}
         playsInline
       ></video>
       
@@ -78,6 +89,7 @@ export default function InstagramReels() {
     return getCached<Reel[]>('home_reels') || [];
   });
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [failedVideoIds, setFailedVideoIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     async function fetchReels() {
@@ -134,12 +146,8 @@ export default function InstagramReels() {
 
         <div className="flex gap-4 md:gap-8 overflow-x-auto hide-scrollbar pb-8 snap-x snap-mandatory">
           {reels.map((reel, index) => {
-            const cleanUrl = reel.instagram_url.split('?')[0].toLowerCase();
-            const isVideo =
-              cleanUrl.includes('supabase.co') ||
-              cleanUrl.endsWith('.mp4') ||
-              cleanUrl.endsWith('.webm') ||
-              cleanUrl.endsWith('.mov');
+            const isInstagramPage = reel.instagram_url.toLowerCase().includes('instagram.com');
+            const isVideo = !isInstagramPage && !failedVideoIds[reel.id];
             const displayClass = index >= 6 ? 'hidden md:block' : 'block';
 
             return (
@@ -148,7 +156,12 @@ export default function InstagramReels() {
                 className={`flex-none w-[180px] md:w-[320px] aspect-[9/16] bg-plum-950 rounded-2xl overflow-hidden relative snap-center shadow-xl border border-white/10 group ${displayClass}`}
               >
                 {isVideo ? (
-                  <VideoPlayer reel={reel} playingId={playingId} setPlayingId={setPlayingId} />
+                  <VideoPlayer
+                    reel={reel}
+                    playingId={playingId}
+                    setPlayingId={setPlayingId}
+                    onVideoError={() => setFailedVideoIds((prev) => ({ ...prev, [reel.id]: true }))}
+                  />
                 ) : (
                   <a 
                     href={reel.instagram_url}
