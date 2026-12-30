@@ -99,6 +99,36 @@ CREATE POLICY "Customers can view own order items" ON public.order_items
     )
   );
 
+-- 7. Storage Bucket RLS Policies for 'product-images' and 'reels-videos'
+-- Public read access; admin-only upload, update, and delete.
+DROP POLICY IF EXISTS "Public read product-images" ON storage.objects;
+DROP POLICY IF EXISTS "Admins upload product-images" ON storage.objects;
+DROP POLICY IF EXISTS "Admins update product-images" ON storage.objects;
+DROP POLICY IF EXISTS "Admins delete product-images" ON storage.objects;
+
+CREATE POLICY "Public read product-images" ON storage.objects
+  FOR SELECT USING (bucket_id = 'product-images');
+CREATE POLICY "Admins upload product-images" ON storage.objects
+  FOR INSERT WITH CHECK (bucket_id = 'product-images' AND public.is_admin());
+CREATE POLICY "Admins update product-images" ON storage.objects
+  FOR UPDATE USING (bucket_id = 'product-images' AND public.is_admin());
+CREATE POLICY "Admins delete product-images" ON storage.objects
+  FOR DELETE USING (bucket_id = 'product-images' AND public.is_admin());
+
+DROP POLICY IF EXISTS "Public read reels-videos" ON storage.objects;
+DROP POLICY IF EXISTS "Admins upload reels-videos" ON storage.objects;
+DROP POLICY IF EXISTS "Admins update reels-videos" ON storage.objects;
+DROP POLICY IF EXISTS "Admins delete reels-videos" ON storage.objects;
+
+CREATE POLICY "Public read reels-videos" ON storage.objects
+  FOR SELECT USING (bucket_id = 'reels-videos');
+CREATE POLICY "Admins upload reels-videos" ON storage.objects
+  FOR INSERT WITH CHECK (bucket_id = 'reels-videos' AND public.is_admin());
+CREATE POLICY "Admins update reels-videos" ON storage.objects
+  FOR UPDATE USING (bucket_id = 'reels-videos' AND public.is_admin());
+CREATE POLICY "Admins delete reels-videos" ON storage.objects
+  FOR DELETE USING (bucket_id = 'reels-videos' AND public.is_admin());
+
 -- ============================================================================
 -- ROLLBACK INSTRUCTIONS (if needed):
 -- Restore previous `auth.role() = 'authenticated'` policies and drop `is_admin()`.
