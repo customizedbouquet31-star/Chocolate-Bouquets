@@ -16,7 +16,7 @@ import {
   getDefaultCategoryImage,
 } from '../src/lib/categories';
 import { calculateCartDiscount } from '../src/lib/pricing';
-import { buildWhatsAppOrderUrl } from '../src/lib/whatsapp';
+import { buildWhatsAppOrderUrl, buildAdminOrderWhatsAppUrl } from '../src/lib/whatsapp';
 import { normalizeProduct } from '../src/lib/catalog';
 import type { Category, Product } from '../src/types';
 
@@ -319,6 +319,19 @@ describe('Regression Suite (TEST 01 - TEST 30)', () => {
     expect(decodeURIComponent(url)).toContain('Applied Coupon: CHOCO10 (-Rs. 160)');
     expect(decodeURIComponent(url)).toContain('Total Payable:* Rs. 1440');
     expect(decodeURIComponent(url)).toContain('#ABCD1234');
+
+    const adminUrl = buildAdminOrderWhatsAppUrl({
+      id: 'abcd1234-5678-90ef-1234-567890abcdef',
+      customer_name: 'Aarav',
+      customer_phone: '9876543210',
+      total_amount: 1440,
+      status: 'confirmed',
+      items: [{ name: 'VV 800', quantity: 2, price_at_time: 800 }],
+    });
+    expect(adminUrl).toContain('https://wa.me/919876543210?text=');
+    expect(decodeURIComponent(adminUrl)).toContain('Hi Aarav!');
+    expect(decodeURIComponent(adminUrl)).toContain('#ABCD1234');
+    expect(decodeURIComponent(adminUrl)).toContain('Confirmed');
   });
 
   it('TEST 30: Public visibility after product updates clears cache and verifies anon access', () => {

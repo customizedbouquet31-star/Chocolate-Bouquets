@@ -71,14 +71,14 @@ export default function Dashboard() {
     <div className="max-w-6xl">
       <div className="flex justify-between items-center mb-8">
         <h1 className="text-3xl font-serif font-bold text-plum-950">Dashboard Overview</h1>
-        <button 
+        <button
           onClick={refreshStats}
           className="px-4 py-2 bg-primary text-white text-sm font-bold rounded-lg hover:bg-primary-hover shadow-sm transition-colors"
         >
           Refresh Data
         </button>
       </div>
-      
+
       {loading ? (
         <div className="text-plum-900/60">Loading stats...</div>
       ) : (

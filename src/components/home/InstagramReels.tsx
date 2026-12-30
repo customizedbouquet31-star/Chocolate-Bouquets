@@ -134,7 +134,12 @@ export default function InstagramReels() {
 
         <div className="flex gap-4 md:gap-8 overflow-x-auto hide-scrollbar pb-8 snap-x snap-mandatory">
           {reels.map((reel, index) => {
-            const isVideo = reel.instagram_url.includes('supabase.co') || reel.instagram_url.endsWith('.mp4');
+            const cleanUrl = reel.instagram_url.split('?')[0].toLowerCase();
+            const isVideo =
+              cleanUrl.includes('supabase.co') ||
+              cleanUrl.endsWith('.mp4') ||
+              cleanUrl.endsWith('.webm') ||
+              cleanUrl.endsWith('.mov');
             const displayClass = index >= 6 ? 'hidden md:block' : 'block';
 
             return (
@@ -152,18 +157,24 @@ export default function InstagramReels() {
                     className="block w-full h-full relative"
                   >
                     <img 
-                      src={reel.thumbnail_url} 
-                      alt="Instagram Reel" 
+                      src={reel.thumbnail_url || '/logo.png'} 
+                      alt={reel.description || 'Reel preview'} 
                       loading="lazy"
                       decoding="async"
-                      className="w-full h-full object-cover opacity-80 group-hover:scale-105 group-hover:opacity-100 transition-all duration-300 will-change-transform"
+                      onError={(e) => { (e.target as HTMLImageElement).src = '/logo.png'; }}
+                      className="w-full h-full object-cover opacity-85 group-hover:scale-105 group-hover:opacity-100 transition-all duration-300 will-change-transform"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-plum-950/90 via-plum-950/20 to-transparent"></div>
-                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                      <div className="w-16 h-16 bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center border border-white/30 transform scale-75 group-hover:scale-100 transition-transform duration-500">
+                    <div className="absolute inset-0 flex items-center justify-center opacity-80 group-hover:opacity-100 transition-opacity duration-300">
+                      <div className="w-16 h-16 bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center border border-white/30 transform scale-90 group-hover:scale-100 transition-transform duration-500">
                         <Play className="w-6 h-6 text-white fill-white ml-1" />
                       </div>
                     </div>
+                    {reel.description && (
+                      <div className="absolute bottom-3 left-3 right-3 z-10">
+                        <p className="text-xs text-white/90 font-medium line-clamp-2 drop-shadow">{reel.description}</p>
+                      </div>
+                    )}
                   </a>
                 )}
               </div>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Plus, Trash2, X } from 'lucide-react';
+import { clearCache } from '../../lib/cache';
+import { Plus, Trash2, X, Link2, ExternalLink } from 'lucide-react';
 import { InstagramIcon } from '../../components/icons/InstagramIcon';
 
 interface Reel {
@@ -10,16 +11,22 @@ interface Reel {
   description: string;
 }
 
+function isDirectVideoUrl(url: string): boolean {
+  const clean = url.split('?')[0].toLowerCase();
+  return clean.includes('supabase.co') || clean.endsWith('.mp4') || clean.endsWith('.webm') || clean.endsWith('.mov');
+}
+
 export default function Reels() {
   const [reels, setReels] = useState<Reel[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState({
+    reel_url: '',
+    thumbnail_url: '',
     description: '',
   });
-  const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     async function fetchReels() {
@@ -29,49 +36,54 @@ export default function Reels() {
       }
       setLoading(false);
     }
-    fetchReels();
+    void fetchReels();
   }, []);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!videoFile) {
-      alert('Please select a video file.');
+    const cleanUrl = formData.reel_url.trim();
+    if (!cleanUrl) {
+      alert('Please enter a reel or video link.');
       return;
     }
-    
-    setUploading(true);
 
     try {
-      // Upload Video
-      const videoExt = videoFile.name.split('.').pop();
-      const videoName = `reel-video-${Date.now()}.${videoExt}`;
-      const { error: videoError } = await supabase.storage.from('reels-videos').upload(videoName, videoFile);
-      if (videoError) throw new Error(`Storage Error: ${videoError.message}. Make sure the reels-videos bucket exists and has correct policies.`);
-      const { data: videoData } = supabase.storage.from('reels-videos').getPublicUrl(videoName);
+      const parsed = new URL(cleanUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        alert('Please enter a valid http(s) link.');
+        return;
+      }
+    } catch {
+      alert('Please enter a valid URL starting with https://');
+      return;
+    }
 
-      // Insert into database (use empty string for thumbnail_url to satisfy NOT NULL)
-      const { data, error } = await supabase.from('reels').insert([{
-        instagram_url: videoData.publicUrl, // Repurposed for raw video URL
-        thumbnail_url: '', 
-        description: formData.description
-      }]).select();
+    setSaving(true);
+
+    try {
+      const { data, error } = await supabase
+        .from('reels')
+        .insert([
+          {
+            instagram_url: cleanUrl,
+            thumbnail_url: formData.thumbnail_url.trim(),
+            description: formData.description.trim(),
+          },
+        ])
+        .select();
 
       if (error) throw new Error(`Database Error: ${error.message}`);
-      
-      if (data) {
+
+      if (data && data[0]) {
         setReels([data[0], ...reels]);
+        clearCache('home_reels');
         setShowModal(false);
-        setFormData({ description: '' });
-        setVideoFile(null);
+        setFormData({ reel_url: '', thumbnail_url: '', description: '' });
       }
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        alert(err.message);
-      } else {
-        alert('An unexpected error occurred during upload.');
-      }
+      alert(err instanceof Error ? err.message : 'Failed to save reel.');
     } finally {
-      setUploading(false);
+      setSaving(false);
     }
   };
 
@@ -79,7 +91,8 @@ export default function Reels() {
     if (!confirm('Are you sure you want to delete this reel?')) return;
     const { error } = await supabase.from('reels').delete().eq('id', id);
     if (!error) {
-      setReels(reels.filter(r => r.id !== id));
+      setReels(reels.filter((r) => r.id !== id));
+      clearCache('home_reels');
     } else {
       alert(error.message);
     }
@@ -88,14 +101,19 @@ export default function Reels() {
   return (
     <div className="max-w-4xl">
       <div className="flex justify-between items-center mb-8">
-        <h1 className="text-3xl font-serif font-bold text-plum-950 flex items-center gap-3">
-          <InstagramIcon className="w-8 h-8 text-primary" /> Reels
-        </h1>
-        <button 
+        <div>
+          <h1 className="text-3xl font-serif font-bold text-plum-950 flex items-center gap-3">
+            <InstagramIcon className="w-8 h-8 text-primary" /> Reels
+          </h1>
+          <p className="text-sm text-plum-900/60 mt-1">
+            Add reels directly using their link — displayed in clean 9:16 frames on the homepage.
+          </p>
+        </div>
+        <button
           onClick={() => setShowModal(true)}
           className="px-6 py-2.5 bg-primary text-white font-bold rounded-xl hover:bg-primary-hover transition-colors flex items-center gap-2"
         >
-          <Plus className="w-5 h-5" /> Add Reel
+          <Plus className="w-5 h-5" /> Add Reel Link
         </button>
       </div>
 
@@ -104,31 +122,55 @@ export default function Reels() {
           <div className="col-span-full p-8 text-center text-plum-900/60">Loading reels...</div>
         ) : reels.length === 0 ? (
           <div className="col-span-full p-8 text-center text-plum-900/60 bg-white rounded-2xl border border-lavender-100">
-            No reels found. Add one to show on the homepage.
+            No reels found. Add one using a link to show on the homepage.
           </div>
         ) : (
           reels.map((reel) => (
             <div key={reel.id} className="bg-white rounded-2xl border border-lavender-100 overflow-hidden shadow-sm group">
               <div className="aspect-[9/16] relative bg-lavender-50">
-                {(reel.instagram_url.includes('supabase.co') || reel.instagram_url.endsWith('.mp4')) ? (
-                  <video 
+                {isDirectVideoUrl(reel.instagram_url) ? (
+                  <video
                     src={reel.instagram_url.includes('#') ? reel.instagram_url : `${reel.instagram_url}#t=0.001`}
                     preload="metadata"
                     playsInline
                     className="w-full h-full object-cover"
                   ></video>
                 ) : (
-                  <img src={reel.thumbnail_url || '/logo.png'} alt="Reel thumbnail" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).src = '/logo.png'; }} />
+                  <img
+                    src={reel.thumbnail_url || '/logo.png'}
+                    alt={reel.description || 'Reel thumbnail'}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/logo.png';
+                    }}
+                  />
                 )}
-                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <button onClick={() => handleDelete(reel.id)} className="p-3 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors">
+                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                  <a
+                    href={reel.instagram_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="p-3 bg-white text-plum-950 rounded-full hover:bg-lavender-50 transition-colors"
+                    title="Open reel link"
+                  >
+                    <ExternalLink className="w-5 h-5" />
+                  </a>
+                  <button
+                    onClick={() => void handleDelete(reel.id)}
+                    className="p-3 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
+                    title="Delete reel"
+                  >
                     <Trash2 className="w-5 h-5" />
                   </button>
                 </div>
               </div>
               <div className="p-4">
-                <p className="text-xs text-plum-900/60 mb-2 truncate" title={reel.instagram_url}>{reel.instagram_url}</p>
-                <p className="text-sm font-medium text-plum-950 line-clamp-2">{reel.description || 'No description'}</p>
+                <p className="text-xs text-plum-900/60 mb-2 truncate" title={reel.instagram_url}>
+                  {reel.instagram_url}
+                </p>
+                <p className="text-sm font-medium text-plum-950 line-clamp-2">
+                  {reel.description || 'No description'}
+                </p>
               </div>
             </div>
           ))
@@ -139,45 +181,67 @@ export default function Reels() {
         <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl w-full max-w-lg p-6">
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-xl font-bold text-plum-950">Add New Reel</h2>
+              <h2 className="text-xl font-bold text-plum-950">Add Reel by Link</h2>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-lavender-50 rounded-full">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            
+
             <form onSubmit={handleAdd} className="space-y-4">
               <div>
-                <label className="block text-sm font-bold text-plum-950 mb-2">Video File (.mp4)</label>
-                <input 
-                  type="file" required accept="video/*"
-                  onChange={e => setVideoFile(e.target.files?.[0] || null)}
-                  className="w-full px-4 py-2 text-sm text-plum-900 border border-lavender-200 rounded-xl cursor-pointer file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-bold file:bg-primary file:text-white hover:file:bg-primary-hover"
-                />
-                <p className="text-xs text-plum-900/60 mt-2">The browser will automatically use the first frame of the video as the thumbnail.</p>
+                <label className="block text-sm font-bold text-plum-950 mb-2">Reel / Video URL</label>
+                <div className="relative">
+                  <Link2 className="w-4 h-4 text-plum-900/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="url"
+                    required
+                    value={formData.reel_url}
+                    onChange={(e) => setFormData({ ...formData, reel_url: e.target.value })}
+                    placeholder="https://www.instagram.com/reel/... or direct .mp4 URL"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+                  />
+                </div>
+                <p className="text-xs text-plum-900/60 mt-1.5">
+                  Paste an Instagram Reel link or a direct video link (.mp4/.webm). Displayed in a clean 9:16 card frame without Instagram embed chrome.
+                </p>
               </div>
-              
+
+              <div>
+                <label className="block text-sm font-bold text-plum-950 mb-2">Thumbnail Image URL (Optional)</label>
+                <input
+                  type="url"
+                  value={formData.thumbnail_url}
+                  onChange={(e) => setFormData({ ...formData, thumbnail_url: e.target.value })}
+                  placeholder="https://... (uses brand logo if left blank)"
+                  className="w-full px-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+                />
+              </div>
+
               <div>
                 <label className="block text-sm font-bold text-plum-950 mb-2">Description (Optional)</label>
-                <textarea 
+                <textarea
                   rows={2}
-                  value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})}
-                  className="w-full px-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  placeholder="Short caption..."
+                  className="w-full px-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
                 ></textarea>
               </div>
 
               <div className="pt-4 flex justify-end gap-3">
-                <button 
-                  type="button" onClick={() => setShowModal(false)}
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
                   className="px-6 py-2.5 rounded-xl font-bold text-plum-900 hover:bg-lavender-50 transition-colors"
                 >
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
-                  disabled={uploading}
+                <button
+                  type="submit"
+                  disabled={saving}
                   className="px-8 py-2.5 bg-primary text-white font-bold rounded-xl hover:bg-primary-hover transition-colors disabled:opacity-50"
                 >
-                  {uploading ? 'Uploading...' : 'Save Video'}
+                  {saving ? 'Saving...' : 'Save Reel'}
                 </button>
               </div>
             </form>
