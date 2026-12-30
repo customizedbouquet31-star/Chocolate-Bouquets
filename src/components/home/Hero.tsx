@@ -15,7 +15,7 @@ export default function Hero() {
       <div className="absolute top-0 right-0 w-[450px] h-[450px] bg-lavender-200/50 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2 z-0 pointer-events-none transform-gpu"></div>
       <div className="absolute bottom-0 left-0 w-[350px] h-[350px] bg-primary/15 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2 z-0 pointer-events-none transform-gpu"></div>
 
-      <div className="max-w-7xl mx-auto px-6 w-full flex flex-col md:flex-row items-center gap-12 lg:gap-20 z-10 py-8 md:py-0">
+      <div className="max-w-7xl mx-auto px-6 w-full flex flex-col md:flex-row items-center gap-12 lg:gap-20 z-10 pt-10 pb-12 md:pt-16 md:pb-16 lg:pt-20 lg:pb-20">
         
         {/* Text Content */}
         <motion.div 
@@ -60,13 +60,13 @@ export default function Hero() {
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 1, ease: "easeOut", delay: 0.2 }}
-          className="hidden md:flex flex-1 w-full relative items-center justify-center min-h-[400px] lg:min-h-[600px]"
+          className="hidden md:flex flex-1 w-full relative items-center justify-center min-h-[380px] lg:min-h-[500px]"
         >
           {/* Glowing aura behind logo */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] bg-gradient-to-tr from-primary/20 via-lavender-300/30 to-rose-400/15 rounded-full blur-2xl pointer-events-none transform-gpu"></div>
 
           {/* Floating Logo without the restrictive card */}
-          <div className="relative z-10 w-full max-w-[500px] transform-gpu">
+          <div className="relative z-10 w-full max-w-[440px] lg:max-w-[480px] transform-gpu">
             <img 
               src="/logo.webp" 
               alt="The Chocolate Bouquet Logo" 
