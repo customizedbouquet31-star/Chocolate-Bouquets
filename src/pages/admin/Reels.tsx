@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { clearCache } from '../../lib/cache';
-import { Plus, Trash2, X, Link2, ExternalLink, Upload, AlertTriangle } from 'lucide-react';
+import { Plus, Trash2, X, Link2, ExternalLink, Upload } from 'lucide-react';
 import { InstagramIcon } from '../../components/icons/InstagramIcon';
 
 interface Reel {
@@ -18,6 +18,12 @@ function isInstagramPageUrl(url: string): boolean {
   } catch {
     return url.toLowerCase().includes('instagram.com');
   }
+}
+
+function extractInstagramEmbedUrl(url: string): string | null {
+  const match = url.match(/instagram\.com\/(?:reel|reels|p)\/([A-Za-z0-9_-]+)/i);
+  if (!match?.[1]) return null;
+  return `https://www.instagram.com/reel/${match[1]}/embed/`;
 }
 
 export default function Reels() {
@@ -126,8 +132,6 @@ export default function Reels() {
     }
   };
 
-  const showInstagramWarning = mode === 'link' && formData.reel_url.trim().length > 0 && isInstagramPageUrl(formData.reel_url);
-
   return (
     <div className="max-w-4xl">
       <div className="flex justify-between items-center mb-8">
@@ -155,55 +159,66 @@ export default function Reels() {
             No reels found. Add one to show on the homepage.
           </div>
         ) : (
-          reels.map((reel) => (
-            <div key={reel.id} className="bg-white rounded-2xl border border-lavender-100 overflow-hidden shadow-sm group">
-              <div className="aspect-[9/16] relative bg-lavender-50">
-                {!isInstagramPageUrl(reel.instagram_url) ? (
-                  <video
-                    src={reel.instagram_url.includes('#') ? reel.instagram_url : `${reel.instagram_url}#t=0.001`}
-                    preload="metadata"
-                    playsInline
-                    className="w-full h-full object-cover"
-                  ></video>
-                ) : (
-                  <img
-                    src={reel.thumbnail_url || '/logo.png'}
-                    alt={reel.description || 'Reel thumbnail'}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = '/logo.png';
-                    }}
-                  />
-                )}
-                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
-                  <a
-                    href={reel.instagram_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-3 bg-white text-plum-950 rounded-full hover:bg-lavender-50 transition-colors"
-                    title="Open reel link"
-                  >
-                    <ExternalLink className="w-5 h-5" />
-                  </a>
-                  <button
-                    onClick={() => void handleDelete(reel.id)}
-                    className="p-3 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
-                    title="Delete reel"
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
+          reels.map((reel) => {
+            const igEmbed = extractInstagramEmbedUrl(reel.instagram_url);
+            return (
+              <div key={reel.id} className="bg-white rounded-2xl border border-lavender-100 overflow-hidden shadow-sm group">
+                <div className="aspect-[9/16] relative bg-lavender-50 overflow-hidden">
+                  {!isInstagramPageUrl(reel.instagram_url) ? (
+                    <video
+                      src={reel.instagram_url.includes('#') ? reel.instagram_url : `${reel.instagram_url}#t=0.001`}
+                      preload="metadata"
+                      playsInline
+                      className="w-full h-full object-cover"
+                    ></video>
+                  ) : igEmbed ? (
+                    <iframe
+                      src={igEmbed}
+                      title={reel.description || 'Instagram Reel'}
+                      className="w-full h-[calc(100%+108px)] -mt-[54px] border-0 pointer-events-none"
+                      loading="lazy"
+                      scrolling="no"
+                    />
+                  ) : (
+                    <img
+                      src={reel.thumbnail_url || '/logo.png'}
+                      alt={reel.description || 'Reel thumbnail'}
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = '/logo.png';
+                      }}
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                    <a
+                      href={reel.instagram_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="p-3 bg-white text-plum-950 rounded-full hover:bg-lavender-50 transition-colors"
+                      title="Open reel link"
+                    >
+                      <ExternalLink className="w-5 h-5" />
+                    </a>
+                    <button
+                      onClick={() => void handleDelete(reel.id)}
+                      className="p-3 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
+                      title="Delete reel"
+                    >
+                      <Trash2 className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="p-4">
+                  <p className="text-xs text-plum-900/60 mb-2 truncate" title={reel.instagram_url}>
+                    {reel.instagram_url}
+                  </p>
+                  <p className="text-sm font-medium text-plum-950 line-clamp-2">
+                    {reel.description || 'No description'}
+                  </p>
                 </div>
               </div>
-              <div className="p-4">
-                <p className="text-xs text-plum-900/60 mb-2 truncate" title={reel.instagram_url}>
-                  {reel.instagram_url}
-                </p>
-                <p className="text-sm font-medium text-plum-950 line-clamp-2">
-                  {reel.description || 'No description'}
-                </p>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -242,7 +257,7 @@ export default function Reels() {
             <form onSubmit={handleAdd} className="space-y-4">
               {mode === 'link' ? (
                 <div>
-                  <label className="block text-sm font-bold text-plum-950 mb-2">Direct Video URL (.mp4 / .webm / CDN)</label>
+                  <label className="block text-sm font-bold text-plum-950 mb-2">Instagram Reel or Direct Video URL</label>
                   <div className="relative">
                     <Link2 className="w-4 h-4 text-plum-900/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -250,22 +265,13 @@ export default function Reels() {
                       required
                       value={formData.reel_url}
                       onChange={(e) => setFormData({ ...formData, reel_url: e.target.value })}
-                      placeholder="https://.../video.mp4"
+                      placeholder="https://www.instagram.com/reel/... or https://.../video.mp4"
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-lavender-200 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-sm"
                     />
                   </div>
-                  {showInstagramWarning ? (
-                    <div className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                      <span>
-                        <strong>instagram.com/reel/...</strong> links are Instagram web pages, not raw video files, so browsers cannot play them inside &lt;video&gt; without opening Instagram. Use a direct <code>.mp4</code> URL or switch to <strong>Upload MP4</strong> to play directly on your site.
-                      </span>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-plum-900/60 mt-1.5">
-                      Paste a direct video file URL (`.mp4`, `.webm`, Cloudinary, Supabase Storage) to play inline inside your website.
-                    </p>
-                  )}
+                  <p className="text-xs text-plum-900/60 mt-1.5">
+                    Paste any Instagram Reel link or direct video URL — it will play inline inside the 9:16 player on your website.
+                  </p>
                 </div>
               ) : (
                 <div>

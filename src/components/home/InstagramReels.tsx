@@ -6,6 +6,28 @@ import { supabase } from '../../lib/supabase';
 import { getCached, setCached } from '../../lib/cache';
 import type { Reel } from '../../types';
 
+function extractInstagramEmbedUrl(url: string): string | null {
+  const match = url.match(/instagram\.com\/(?:reel|reels|p)\/([A-Za-z0-9_-]+)/i);
+  if (!match?.[1]) return null;
+  return `https://www.instagram.com/reel/${match[1]}/embed/`;
+}
+
+function InstagramEmbedPlayer({ embedUrl, title }: { embedUrl: string; title?: string }) {
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-plum-950">
+      <iframe
+        src={embedUrl}
+        title={title || 'Instagram Reel'}
+        className="w-full h-[calc(100%+108px)] -mt-[54px] border-0"
+        allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+        allowFullScreen
+        loading="lazy"
+        scrolling="no"
+      />
+    </div>
+  );
+}
+
 function VideoPlayer({
   reel,
   playingId,
@@ -146,8 +168,9 @@ export default function InstagramReels() {
 
         <div className="flex gap-4 md:gap-8 overflow-x-auto hide-scrollbar pb-8 snap-x snap-mandatory">
           {reels.map((reel, index) => {
+            const igEmbedUrl = extractInstagramEmbedUrl(reel.instagram_url);
             const isInstagramPage = reel.instagram_url.toLowerCase().includes('instagram.com');
-            const isVideo = !isInstagramPage && !failedVideoIds[reel.id];
+            const isDirectVideo = !isInstagramPage && !failedVideoIds[reel.id];
             const displayClass = index >= 6 ? 'hidden md:block' : 'block';
 
             return (
@@ -155,13 +178,15 @@ export default function InstagramReels() {
                 key={reel.id}
                 className={`flex-none w-[180px] md:w-[320px] aspect-[9/16] bg-plum-950 rounded-2xl overflow-hidden relative snap-center shadow-xl border border-white/10 group ${displayClass}`}
               >
-                {isVideo ? (
+                {isDirectVideo ? (
                   <VideoPlayer
                     reel={reel}
                     playingId={playingId}
                     setPlayingId={setPlayingId}
                     onVideoError={() => setFailedVideoIds((prev) => ({ ...prev, [reel.id]: true }))}
                   />
+                ) : igEmbedUrl ? (
+                  <InstagramEmbedPlayer embedUrl={igEmbedUrl} title={reel.description} />
                 ) : (
                   <a 
                     href={reel.instagram_url}
