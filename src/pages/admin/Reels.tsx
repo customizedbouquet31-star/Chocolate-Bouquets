@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { clearCache } from '../../lib/cache';
+import { getReelPlaybackUrl, parseInstagramUrl } from '../../lib/instagram';
 import { Plus, Trash2, X, Link2, ExternalLink, Upload } from 'lucide-react';
 import { InstagramIcon } from '../../components/icons/InstagramIcon';
 
@@ -11,13 +12,27 @@ interface Reel {
   description: string;
 }
 
-function isInstagramPageUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname.includes('instagram.com');
-  } catch {
-    return url.toLowerCase().includes('instagram.com');
+interface InstagramImportResponse {
+  shortcode: string;
+  kind: 'reel' | 'p' | 'tv';
+  canonicalUrl: string;
+  title: string;
+  caption: string;
+  coverDataUrl: string | null;
+  streamUrl: string;
+  error?: string;
+}
+
+function dataUrlToFile(dataUrl: string, filename: string): File | null {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  const mime = match[1];
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
   }
+  return new File([bytes], filename, { type: mime });
 }
 
 export default function Reels() {
@@ -25,7 +40,7 @@ export default function Reels() {
   const [loading, setLoading] = useState(true);
 
   const [showModal, setShowModal] = useState(false);
-  const [mode, setMode] = useState<'upload' | 'link'>('upload');
+  const [mode, setMode] = useState<'upload' | 'link'>('link');
   const [formData, setFormData] = useState({
     reel_url: '',
     thumbnail_url: '',
@@ -51,6 +66,8 @@ export default function Reels() {
 
     try {
       let finalVideoUrl = '';
+      let finalThumbnailUrl = formData.thumbnail_url.trim();
+      let finalDescription = formData.description.trim();
 
       if (mode === 'upload') {
         if (!videoFile) {
@@ -69,7 +86,7 @@ export default function Reels() {
       } else {
         const cleanUrl = formData.reel_url.trim();
         if (!cleanUrl) {
-          alert('Please enter a video URL.');
+          alert('Please enter an Instagram Reel or video URL.');
           setSaving(false);
           return;
         }
@@ -85,14 +102,67 @@ export default function Reels() {
           setSaving(false);
           return;
         }
-        if (isInstagramPageUrl(cleanUrl)) {
-          alert(
-            'Instagram page links (instagram.com/reel/...) force "Watch on Instagram" and redirect away from your website. Please use the "Upload MP4" tab or paste a direct .mp4 video URL so it plays inline like your other reels.'
-          );
-          setSaving(false);
-          return;
+
+        const parsedIg = parseInstagramUrl(cleanUrl);
+        if (parsedIg) {
+          const metaRes = await fetch('/api/instagram-reel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: parsedIg.canonicalUrl }),
+          });
+          const meta = (await metaRes.json().catch(() => ({}))) as InstagramImportResponse;
+
+          if (!metaRes.ok || !meta.streamUrl) {
+            throw new Error(
+              meta.error || 'Could not extract video from this Instagram link. Make sure it is a public reel.'
+            );
+          }
+
+          if (!finalDescription && meta.title) {
+            finalDescription = meta.title;
+          }
+
+          // Upload cover thumbnail to Supabase Storage if available and user didn't provide one
+          if (!finalThumbnailUrl && meta.coverDataUrl) {
+            const coverFile = dataUrlToFile(meta.coverDataUrl, `reel-cover-${parsedIg.shortcode}-${Date.now()}.jpg`);
+            if (coverFile) {
+              const { error: coverErr } = await supabase.storage
+                .from('reels-videos')
+                .upload(coverFile.name, coverFile);
+              if (!coverErr) {
+                const { data: coverPublic } = supabase.storage.from('reels-videos').getPublicUrl(coverFile.name);
+                finalThumbnailUrl = coverPublic.publicUrl;
+              }
+            }
+          }
+
+          // Try downloading MP4 bytes and persisting to Supabase Storage so it never expires
+          try {
+            const dlRes = await fetch(`${meta.streamUrl}&download=1`);
+            if (dlRes.ok) {
+              const blob = await dlRes.blob();
+              if (blob.size > 0) {
+                const mp4Name = `reel-video-${parsedIg.shortcode}-${Date.now()}.mp4`;
+                const mp4File = new File([blob], mp4Name, { type: 'video/mp4' });
+                const { error: uploadErr } = await supabase.storage
+                  .from('reels-videos')
+                  .upload(mp4Name, mp4File);
+                if (!uploadErr) {
+                  const { data: storedVideo } = supabase.storage.from('reels-videos').getPublicUrl(mp4Name);
+                  finalVideoUrl = storedVideo.publicUrl;
+                }
+              }
+            }
+          } catch {
+            // Fall back to stream proxy route below
+          }
+
+          if (!finalVideoUrl) {
+            finalVideoUrl = meta.streamUrl;
+          }
+        } else {
+          finalVideoUrl = cleanUrl;
         }
-        finalVideoUrl = cleanUrl;
       }
 
       const { data, error } = await supabase
@@ -100,8 +170,8 @@ export default function Reels() {
         .insert([
           {
             instagram_url: finalVideoUrl,
-            thumbnail_url: formData.thumbnail_url.trim(),
-            description: formData.description.trim(),
+            thumbnail_url: finalThumbnailUrl,
+            description: finalDescription,
           },
         ])
         .select();
@@ -161,31 +231,17 @@ export default function Reels() {
           </div>
         ) : (
           reels.map((reel) => {
+            const playbackUrl = getReelPlaybackUrl(reel.instagram_url);
             return (
               <div key={reel.id} className="bg-white rounded-2xl border border-lavender-100 overflow-hidden shadow-sm group">
                 <div className="aspect-[9/16] relative bg-lavender-50 overflow-hidden">
-                  {!isInstagramPageUrl(reel.instagram_url) ? (
-                    <video
-                      src={reel.instagram_url.includes('#') ? reel.instagram_url : `${reel.instagram_url}#t=0.001`}
-                      preload="metadata"
-                      playsInline
-                      className="w-full h-full object-cover"
-                    ></video>
-                  ) : (
-                    <div className="w-full h-full relative">
-                      <img
-                        src={reel.thumbnail_url || '/logo.png'}
-                        alt={reel.description || 'Reel thumbnail'}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = '/logo.png';
-                        }}
-                      />
-                      <span className="absolute bottom-2 left-2 right-2 bg-amber-500/90 text-white text-[10px] font-bold px-2 py-1 rounded text-center">
-                        Instagram link (replace with MP4 for inline play)
-                      </span>
-                    </div>
-                  )}
+                  <video
+                    src={playbackUrl.includes('#') ? playbackUrl : `${playbackUrl}#t=0.001`}
+                    poster={reel.thumbnail_url || undefined}
+                    preload="metadata"
+                    playsInline
+                    className="w-full h-full object-cover"
+                  ></video>
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
                     <a
                       href={reel.instagram_url}
