@@ -3,7 +3,8 @@ import { Menu, Search, ShoppingBag, X, User, LogOut, Package, Heart, MapPin, Cre
 import { useCart } from '../../contexts/CartContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import SearchBar from '../common/SearchBar';
 
 export default function Header({ onCartClick }: { onCartClick: () => void }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -13,13 +14,7 @@ export default function Header({ onCartClick }: { onCartClick: () => void }) {
   const [isScrolled, setIsScrolled] = useState(() => typeof window !== 'undefined' && window.scrollY > 40);
   const { totalItems } = useCart();
   const { user, signOut } = useAuth();
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      window.location.href = `/shop?search=${encodeURIComponent(searchQuery.trim())}`;
-    }
-  };
+  const navigate = useNavigate();
 
   useEffect(() => {
     let ticking = false;
@@ -93,7 +88,8 @@ export default function Header({ onCartClick }: { onCartClick: () => void }) {
           <div className="flex items-center justify-end gap-1 md:gap-3 flex-shrink-0">
             <button 
               onClick={() => setIsSearchOpen(true)}
-              className="p-2 hover:bg-lavender-50 rounded-full transition-colors hidden sm:block"
+              aria-label="Open product search"
+              className="p-2 hover:bg-lavender-50 rounded-full transition-colors min-w-[40px] min-h-[40px] flex items-center justify-center"
             >
               <Search className="w-4 h-4 md:w-5 md:h-5 text-plum-950" />
             </button>
@@ -285,28 +281,32 @@ export default function Header({ onCartClick }: { onCartClick: () => void }) {
               <X className="w-6 h-6" />
             </button>
 
-            <motion.form 
+            <motion.div 
               initial={{ y: 20, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               transition={{ delay: 0.1 }}
-              onSubmit={handleSearch}
               className="w-full max-w-2xl relative"
             >
-              <div className="flex items-center border-b-2 border-plum-950/20 pb-4 group focus-within:border-primary transition-colors">
-                <Search className="w-8 h-8 text-plum-900/50 group-focus-within:text-primary mr-4" />
-                <input 
-                  type="text"
-                  autoFocus
-                  placeholder="Search for bouquets, chocolates..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-transparent text-3xl md:text-5xl font-serif text-plum-950 placeholder:text-plum-900/20 focus:outline-none"
-                />
-              </div>
-              <p className="text-plum-900/50 font-medium tracking-widest text-xs uppercase mt-6 text-center">
-                Press Enter to Search
+              <p className="font-serif text-2xl sm:text-3xl text-plum-950 text-center mb-6">
+                Find Your Perfect Gift
               </p>
-            </motion.form>
+              <SearchBar
+                autoFocus
+                initialValue={searchQuery}
+                onSearchChange={setSearchQuery}
+                onSubmitSearch={(val) => {
+                  setIsSearchOpen(false);
+                  if (val.trim()) {
+                    navigate(`/shop?search=${encodeURIComponent(val.trim())}`);
+                  } else {
+                    navigate('/shop');
+                  }
+                }}
+              />
+              <p className="text-plum-900/50 font-medium tracking-widest text-xs uppercase mt-6 text-center">
+                Press Enter to Search or Esc to Close
+              </p>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

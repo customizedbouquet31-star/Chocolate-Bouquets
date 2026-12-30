@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { WishlistProvider } from './contexts/WishlistContext';
 import SplashScreen from './components/common/SplashScreen';
@@ -19,6 +19,14 @@ const ProfileWishlist = lazy(() => import('./pages/ProfilePages').then(m => ({ d
 const ProfileAddresses = lazy(() => import('./pages/ProfilePages').then(m => ({ default: m.ProfileAddresses })));
 const ProfileCards = lazy(() => import('./pages/ProfilePages').then(m => ({ default: m.ProfileCards })));
 const NotFound = lazy(() => import('./pages/NotFound'));
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [pathname]);
+  return null;
+}
 
 // Admin lazy routes
 const Login = lazy(() => import('./pages/admin/Login'));
@@ -51,6 +59,7 @@ function App() {
       <WishlistProvider>
         <SplashScreen />
         <BrowserRouter>
+          <ScrollToTop />
           <Suspense fallback={<div className="min-h-[50vh] flex items-center justify-center text-plum-900/30 text-xs font-bold tracking-widest uppercase">Loading...</div>}>
             <Routes>
               <Route element={<MainLayout />}>

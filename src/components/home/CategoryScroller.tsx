@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 
-import { supabase } from '../../lib/supabase';
-import { getCached, setCached } from '../../lib/cache';
+import { fetchAllCategories, subscribeCatalogUpdates } from '../../lib/catalog';
+import { getCached } from '../../lib/cache';
 import type { Category } from '../../types';
 
 const DEFAULT_CATEGORIES: Category[] = [
@@ -18,46 +18,40 @@ const DEFAULT_CATEGORIES: Category[] = [
   { id: '3faad705-d4a5-4c0e-955e-26a0ada9bf03', name: 'Cards & Letters', slug: 'cards-letters', image_url: '/categories/cards.webp', created_at: '' },
 ];
 
-function getDefaultCategoryImage(slug: string): string {
-  if (slug.includes('flower')) return '/categories/flower.webp';
-  if (slug.includes('chocolate')) return '/categories/chocolate.webp';
-  if (slug.includes('women')) return '/categories/womens.webp';
-  if (slug.includes('men')) return '/categories/mens.webp';
-  if (slug.includes('festiv')) return '/categories/festival.webp';
-  if (slug.includes('theme')) return '/categories/theme.webp';
-  if (slug.includes('polaroid')) return '/categories/polaroid.webp';
-  if (slug.includes('card')) return '/categories/cards.webp';
-  return '/logo.webp';
-}
-
 export default function CategoryScroller() {
   const [categories, setCategories] = useState<Category[]>(() => {
     return getCached<Category[]>('mapped_categories') || DEFAULT_CATEGORIES;
   });
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    async function fetchCategories() {
-      try {
-        const { data } = await supabase.from('categories').select('*').order('created_at', { ascending: true });
-        if (data && data.length > 0) {
-          const mappedData = data.map((cat: Category) => ({
-            ...cat,
-            image_url: cat.image_url || getDefaultCategoryImage(cat.slug),
-          }));
-          setCached('mapped_categories', mappedData);
-          setCategories(mappedData);
-        } else {
-          setCategories(DEFAULT_CATEGORIES);
-        }
-      } catch {
-        setCategories(DEFAULT_CATEGORIES);
-      } finally {
-        setLoading(false);
+  const loadCategories = useCallback(async (forceRefresh = false) => {
+    try {
+      const data = await fetchAllCategories({ forceRefresh });
+      if (data.length > 0) {
+        setCategories(data);
       }
+    } catch {
+      // Keep cached/default categories on transient failure
+    } finally {
+      setLoading(false);
     }
-    fetchCategories();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      if (!active) return;
+      await loadCategories(false);
+    }
+    void init();
+    const unsub = subscribeCatalogUpdates(() => {
+      void loadCategories(true);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [loadCategories]);
 
   return (
     <section id="categories" className="py-4 md:py-6 bg-white overflow-hidden relative">

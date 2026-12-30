@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Heart, Minus, Plus, MessageCircle, MapPin, Star } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { fetchProductById, subscribeCatalogUpdates } from '../lib/catalog';
 import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 import { getCached } from '../lib/cache';
@@ -19,6 +19,7 @@ export default function ProductDetail() {
 
   const [product, setProduct] = useState<Product | null>(cachedItem || null);
   const [loading, setLoading] = useState(!cachedItem);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [quantity, setQuantity] = useState(1);
   const [activeImage, setActiveImage] = useState(() => {
@@ -29,7 +30,7 @@ export default function ProductDetail() {
         '/logo.png'
       );
     }
-    return '';
+    return '/logo.png';
   });
   const [pincode, setPincode] = useState('');
   const [deliveryStatus, setDeliveryStatus] = useState<string | null>(null);
@@ -70,39 +71,66 @@ export default function ProductDetail() {
   });
   
   useEffect(() => {
-    async function fetchProduct() {
+    let mounted = true;
+    async function loadProduct() {
+      if (!productId) return;
+      setErrorMsg(null);
       try {
-        const { data, error } = await supabase
-          .from('products')
-          .select('*, product_images(image_url, is_primary)')
-          .eq('id', productId)
-          .single();
-          
+        const data = await fetchProductById(productId);
+        if (!mounted) return;
         if (data) {
           setProduct(data);
           setActiveImage(
-            data.product_images?.find((i: ProductImage) => i.is_primary)?.image_url || 
-            data.product_images?.[0]?.image_url || 
+            data.product_images?.find((i: ProductImage) => i.is_primary)?.image_url ||
+            data.product_images?.[0]?.image_url ||
             '/logo.png'
           );
         } else if (!cachedItem) {
-          console.warn('Product not found in database:', productId, error);
-          navigate('/shop');
+          setErrorMsg('This product could not be found.');
         }
       } catch (err) {
-        console.error('Error fetching product:', err);
-        if (!cachedItem) navigate('/shop');
+        if (!mounted) return;
+        if (!cachedItem) {
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to load product details.');
+        }
       } finally {
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     }
-    if (productId) fetchProduct();
-  }, [productId, navigate, cachedItem]);
+
+    void loadProduct();
+    const unsub = subscribeCatalogUpdates(() => {
+      void loadProduct();
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, [productId, cachedItem]);
 
   if (loading) {
-    return <div className="pt-24 pb-20 text-center">Loading product...</div>;
+    return (
+      <div className="pt-24 pb-20 text-center">
+        <div className="w-10 h-10 border-4 border-lavender-200 border-t-primary rounded-full animate-spin mx-auto mb-3"></div>
+        <p className="text-sm text-plum-900/60 font-medium">Loading product...</p>
+      </div>
+    );
   }
-  
+
+  if (errorMsg && !product) {
+    return (
+      <div className="pt-24 pb-20 px-6 text-center max-w-md mx-auto">
+        <p className="text-rose-700 font-semibold mb-4">{errorMsg}</p>
+        <button
+          onClick={() => navigate('/shop')}
+          className="px-6 py-2.5 bg-plum-950 text-white text-xs font-bold uppercase tracking-wider rounded-full hover:bg-primary transition-colors"
+        >
+          Back to Shop
+        </button>
+      </div>
+    );
+  }
+
   if (!product) return null;
 
   const isFavorite = isWishlisted(product.id);
@@ -123,13 +151,16 @@ export default function ProductDetail() {
   const handleCheckDelivery = () => {
     const clean = pincode.trim();
     if (/^\d{6}$/.test(clean)) {
-      setDeliveryStatus('✓ Standard Delivery (3-5 days) & Express available for this pincode.');
+      setDeliveryStatus(`✓ Valid 6-digit Indian PIN code (${clean}). Pan-India shipping is available; exact delivery timeline will be confirmed on WhatsApp.`);
     } else {
       setDeliveryStatus('⚠ Please enter a valid 6-digit Indian PIN code.');
     }
   };
 
-  const images = product.product_images?.map(i => i.image_url) || [activeImage];
+  const images =
+    product.product_images && product.product_images.length > 0
+      ? product.product_images.map((i) => i.image_url)
+      : ['/logo.png'];
   const originalPrice = product.original_price;
   const isNew = product.is_new;
   const isCustomizable = product.is_customizable;

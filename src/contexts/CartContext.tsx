@@ -1,6 +1,8 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
+import { getCached } from '../lib/cache';
+import { subscribeCatalogUpdates } from '../lib/catalog';
 import type { Product } from '../types';
 
 interface CartItem {
@@ -41,6 +43,30 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem('cart', JSON.stringify(items));
   }, [items]);
+
+  // Keep cart item prices & names synchronized when catalog updates
+  useEffect(() => {
+    const syncCartWithCatalog = () => {
+      const latestProducts = getCached<Product[]>('all_products');
+      if (!latestProducts || latestProducts.length === 0) return;
+
+      const byId = new Map(latestProducts.map((p) => [p.id, p]));
+      setItems((prev) => {
+        let changed = false;
+        const next = prev.map((item) => {
+          const fresh = byId.get(item.product.id);
+          if (fresh && (fresh.price !== item.product.price || fresh.name !== item.product.name)) {
+            changed = true;
+            return { ...item, product: fresh };
+          }
+          return item;
+        });
+        return changed ? next : prev;
+      });
+    };
+
+    return subscribeCatalogUpdates(syncCartWithCatalog);
+  }, []);
 
   const addToCart = (product: Product, quantity: number = 1) => {
     const qtyToAdd = Math.max(1, quantity);

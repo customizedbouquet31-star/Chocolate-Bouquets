@@ -4,6 +4,8 @@ import { X, ShoppingBag, Minus, Plus, Trash2, ArrowRight, MapPin, ChevronLeft, M
 import { useCart } from '../../contexts/CartContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
+import { calculateCartDiscount } from '../../lib/pricing';
+import { buildWhatsAppOrderUrl } from '../../lib/whatsapp';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Address } from '../../types';
 
@@ -18,26 +20,16 @@ export default function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
   
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'address'>('cart');
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoInput, setAppliedPromoInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const addresses = (user?.user_metadata?.addresses || []) as Address[];
 
-  let discountPercent = 0;
-  let appliedCode = '';
-
-  if (totalPrice >= 2999) {
-    discountPercent = 30;
-    appliedCode = 'CHOCO30';
-  } else if (totalPrice >= 1999) {
-    discountPercent = 20;
-    appliedCode = 'CHOCO20';
-  } else if (totalPrice > 999) {
-    discountPercent = 10;
-    appliedCode = 'CHOCO10';
-  }
-
-  const discountAmount = Math.round((totalPrice * discountPercent) / 100);
-  const finalPrice = totalPrice - discountAmount;
+  const { discountPercent, appliedCode, discountAmount, finalPrice } = calculateCartDiscount(
+    totalPrice,
+    appliedPromoInput
+  );
 
   const handleCheckout = async () => {
     if (!user) {
@@ -96,7 +88,10 @@ export default function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
           customization_details: appliedCode ? `Coupon: ${appliedCode}` : null
         }));
 
-        await supabase.from('order_items').insert(itemsPayload);
+        const { error: itemsError } = await supabase.from('order_items').insert(itemsPayload);
+        if (itemsError) {
+          console.warn('Could not save order items to database:', itemsError.message);
+        }
       }
     } catch (e) {
       console.warn('Error recording order to database:', e);
@@ -104,15 +99,14 @@ export default function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
       setIsSubmitting(false);
     }
 
-    const itemsSummary = items
-      .map((item, idx) => `${idx + 1}. ${item.product.name} (Qty: ${item.quantity}) - Rs. ${item.product.price * item.quantity}`)
-      .join('\n');
-
-    const couponNote = appliedCode ? `\nApplied Coupon: ${appliedCode} (-Rs. ${discountAmount})` : '';
-    const refNote = orderRef ? `*Order Reference:* ${orderRef}%0A` : '';
-
-    const waMsg = `Hello! I would like to place an order from The Chocolate Bouquet:%0A%0A${refNote}*Order Items:*%0A${encodeURIComponent(itemsSummary)}%0A${encodeURIComponent(couponNote)}%0A*Total Payable:* Rs. ${finalPrice}%0A%0A*Delivery Address:*%0A${encodeURIComponent(addressStr)}%0A%0APlease confirm my order and share payment details!`;
-    const waUrl = `https://wa.me/919315274580?text=${waMsg}`;
+    const waUrl = buildWhatsAppOrderUrl({
+      items: items.map(i => ({ name: i.product.name, quantity: i.quantity, price: i.product.price })),
+      finalPrice,
+      appliedCode,
+      discountAmount,
+      addressStr,
+      orderRef,
+    });
 
     if (waWindow && !waWindow.closed) {
       waWindow.location.replace(waUrl);
@@ -128,14 +122,12 @@ export default function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
 
   const handleQuickWhatsAppOrder = () => {
     if (items.length === 0) return;
-    const itemsSummary = items
-      .map((item, idx) => `${idx + 1}. ${item.product.name} (Qty: ${item.quantity}) - Rs. ${item.product.price * item.quantity}`)
-      .join('\n');
-
-    const couponNote = appliedCode ? `\nApplied Coupon: ${appliedCode} (-Rs. ${discountAmount})` : '';
-
-    const waMsg = `Hello! I would like to order the following items from The Chocolate Bouquet:%0A%0A*Items:*%0A${encodeURIComponent(itemsSummary)}%0A${encodeURIComponent(couponNote)}%0A*Total:* Rs. ${finalPrice}%0A%0APlease let me know the delivery timeframe and payment details!`;
-    const waUrl = `https://wa.me/919315274580?text=${waMsg}`;
+    const waUrl = buildWhatsAppOrderUrl({
+      items: items.map(i => ({ name: i.product.name, quantity: i.quantity, price: i.product.price })),
+      finalPrice,
+      appliedCode,
+      discountAmount,
+    });
 
     const opened = window.open(waUrl, '_blank', 'noopener,noreferrer');
     if (!opened) {
@@ -396,6 +388,30 @@ export default function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
 
                 {/* Footer */}
                 <div className="p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:p-8 md:pb-8 bg-white border-t border-lavender-50 shadow-[0_-10px_30px_rgb(0,0,0,0.03)] relative z-10 flex-shrink-0">
+                  {/* Promo Code Input */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setAppliedPromoInput(promoInput.trim());
+                    }}
+                    className="flex gap-2 mb-4"
+                  >
+                    <input
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value)}
+                      placeholder="Promo code (e.g. Welcome10)"
+                      aria-label="Promo code"
+                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-lavender-200 focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2 bg-lavender-100 hover:bg-primary hover:text-white text-plum-950 text-xs font-bold uppercase tracking-wider rounded-xl transition-colors"
+                    >
+                      Apply
+                    </button>
+                  </form>
+
                   <div className="flex flex-col gap-2 mb-4">
                     <div className="flex items-center justify-between">
                       <span className="text-plum-900/60 font-bold uppercase tracking-widest text-xs">Subtotal</span>
